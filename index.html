@@ -6,22 +6,26 @@
   <title>Architecture Guide — BE & FE 아키텍처 비교</title>
   <meta name="description" content="Backend(Layered, Hexagonal, Clean)과 Frontend(Atomic, Feature-Based, FSD) 아키텍처 비교 가이드" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Pretendard:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
     body {
-      font-family: 'JetBrains Mono', 'Fira Code', monospace;
-      background: #0B0B14;
-      color: #e0e0e8;
+      font-family: 'Pretendard', -apple-system, sans-serif;
+      background: #08080F;
+      color: #d8d8e8;
       -webkit-font-smoothing: antialiased;
+      line-height: 1.6;
     }
+    code, pre, .mono { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
     #root { min-height: 100vh; }
-    button { font-family: inherit; }
-    pre { font-family: inherit; }
-    code { font-family: inherit; }
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #0B0B14; }
-    ::-webkit-scrollbar-thumb { background: #2a2a4a; border-radius: 3px; }
+    button { font-family: inherit; cursor: pointer; transition: all 0.2s ease; }
+    button:active { transform: scale(0.97); }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #2a2a4a; border-radius: 4px; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .fade-in { animation: fadeIn 0.3s ease forwards; }
   </style>
 </head>
 <body>
@@ -31,12 +35,11 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
   <script type="text/babel">
     const { useState } = React;
-
     const C = {
-      bg: "#0B0B14", card: "#111122", border: "#1e1e3a",
-      text: "#e0e0e8", dim: "#8888a0", muted: "#5a5a70",
-      a1: "#4A90D9", a2: "#E8A838", a3: "#5BBD72", a4: "#D95555",
-      a5: "#B07CD8", a6: "#D97B5A", a7: "#4AC6D9",
+      bg: "#08080F", card: "#0f0f1c", card2: "#141428", border: "#1c1c38",
+      text: "#d8d8e8", dim: "#7a7a98", muted: "#4a4a68",
+      a1: "#5B9FE8", a2: "#F0B040", a3: "#5FCC7A", a4: "#E85858",
+      a5: "#C084FC", a6: "#F0855A", a7: "#38D9E8",
     };
 
     const beArchs = {
@@ -50,36 +53,13 @@
           { name: "Database", type: "ext" },
         ],
         traits: [
-          ["의존성 방향", "위 → 아래 (인프라 의존)"],
-          ["도메인 순수성", "낮음"], ["학습 난이도", "낮음"],
-          ["테스트 용이성", "보통"], ["보일러플레이트", "적음"],
-          ["적합한 프로젝트", "CRUD 위주, 소규모"],
+          ["의존성 방향", "위 → 아래 (인프라 의존)"], ["도메인 순수성", "낮음"],
+          ["학습 난이도", "낮음"], ["테스트 용이성", "보통"],
+          ["보일러플레이트", "적음"], ["적합한 프로젝트", "CRUD 위주, 소규모"],
         ],
         pros: ["이해하기 쉽고 온보딩 빠름", "프레임워크 기본 제공", "CRUD 위주 프로젝트에 적합"],
         cons: ["Domain이 Infrastructure에 직접 의존", "Fat Service 문제 발생", "DB 교체 시 전체 흔들림"],
-        code: `// Controller - 비즈니스 로직이 여기에 섞여있음
-@Controller('orders')
-class OrderController {
-  constructor(private orderService: OrderService) {}
-
-  @Post()
-  async create(@Body() body: CreateOrderDto) {
-    const products = await this.orderService.findProducts(body.items);
-    const total = body.items.reduce((sum, item) => {
-      const p = products.find(x => x.id === item.productId);
-      return sum + p.price * item.quantity;
-    }, 0);
-    if (total > 1000000) throw new BadRequestException('한도 초과');
-    return this.orderService.save({ ...body, total });
-  }
-}
-
-// Service - 사실상 DB 호출 래퍼
-class OrderService {
-  constructor(private prisma: PrismaClient) {}
-  findProducts(items) { return this.prisma.product.findMany(...) }
-  save(data) { return this.prisma.order.create({ data }) }
-}`,
+        code: "// ── Controller - 비즈니스 로직이 여기에 섞여있음 ──\n@Controller('orders')\nclass OrderController {\n  constructor(private orderService: OrderService) {}\n\n  @Post()\n  async create(@Body() body: CreateOrderDto) {\n    const products = await this.orderService.findProducts(body.items);\n    const total = body.items.reduce((sum, item) => {\n      const p = products.find(x => x.id === item.productId);\n      return sum + p.price * item.quantity;\n    }, 0);\n    if (total > 1000000) throw new BadRequestException('한도 초과');\n    return this.orderService.save({ ...body, total });\n  }\n\n  @Delete(':id')\n  async cancel(@Param('id') id: string) {\n    const order = await this.orderService.findById(id);\n    if (order.status === 'shipped') throw new BadRequestException('취소 불가');\n    order.status = 'cancelled';\n    await this.orderService.refund(id);\n    return this.orderService.save(order);\n  }\n}\n\n// ── Service - 사실상 DB 호출 래퍼 ──\nclass OrderService {\n  constructor(private prisma: PrismaClient) {}\n  findProducts(items) { return this.prisma.product.findMany(...) }\n  findById(id) { return this.prisma.order.findUnique({ where: { id } }) }\n  save(data) { return this.prisma.order.create({ data }) }\n  refund(id) { /* PG사 환불 API 직접 호출 */ }\n}\n\n// 문제: Controller에 비즈니스 로직이 다 섞여있음\n// Service는 DB 호출만 감싸고 있어서 구조적 의미가 약함",
       },
       hexagonal: {
         label: "Hexagonal", sub: "Ports & Adapters", color: C.a2,
@@ -94,53 +74,13 @@ class OrderService {
           { name: "Database", type: "ext" },
         ],
         traits: [
-          ["의존성 방향", "안 → 밖 (Port로 역전)"],
-          ["도메인 순수성", "높음"], ["학습 난이도", "중간"],
-          ["테스트 용이성", "좋음"], ["보일러플레이트", "중간"],
-          ["적합한 프로젝트", "중규모, 인프라 교체 가능성"],
+          ["의존성 방향", "안 → 밖 (Port로 역전)"], ["도메인 순수성", "높음"],
+          ["학습 난이도", "중간"], ["테스트 용이성", "좋음"],
+          ["보일러플레이트", "중간"], ["적합한 프로젝트", "중규모, 인프라 교체 가능성"],
         ],
         pros: ["인프라 교체 유연 (DI로 구현체 교체)", "도메인 로직 순수하게 유지", "다양한 진입점에서 UseCase 재사용"],
         cons: ["Port/Adapter 개념 학습 곡선", "파일 수 증가", "안쪽 구조는 자유 → 팀 컨벤션 필요"],
-        code: `// ── Inbound Port (인터페이스) ──
-interface CreateOrderInboundPort {
-  execute(command: CreateOrderCommand): Promise<Order>;
-}
-
-// ── Outbound Port (인터페이스) ──
-interface OrderRepositoryPort {
-  save(order: Order): Promise<Order>;
-  findById(id: string): Promise<Order | null>;
-}
-
-// ── UseCase (Inbound Port 구현, Outbound Port 사용) ──
-class CreateOrderUseCase implements CreateOrderInboundPort {
-  constructor(
-    private orderRepo: OrderRepositoryPort,     // DI로 주입
-    private productRepo: ProductRepositoryPort,  // DI로 주입
-  ) {}
-
-  async execute(command: CreateOrderCommand): Promise<Order> {
-    const products = await this.productRepo.findByIds(...);
-    const total = calculateTotal(command.items, products);
-    const order = new Order(generateId(), command.userId, ...);
-    return this.orderRepo.save(order);
-  }
-}
-
-// ── Driven Adapter (Outbound Port 구현체) ──
-class PrismaOrderRepository implements OrderRepositoryPort {
-  save(order: Order) { return this.prisma.order.create(...) }
-  findById(id: string) { return this.prisma.order.findUnique(...) }
-}
-
-// ── Controller (Driving Adapter) ── 넘기기만 함
-@Post()
-create(@Body() body: CreateOrderDto) {
-  const command: CreateOrderCommand = {
-    userId: body.userId, items: body.items
-  };
-  return this.createOrder.execute(command);
-}`,
+        code: "// ── Inbound Ports (각각 하나의 비즈니스 행위) ──\ninterface CreateOrderInboundPort {\n  execute(command: CreateOrderCommand): Promise<Order>;\n}\ninterface CancelOrderInboundPort {\n  execute(orderId: string, reason: string): Promise<Order>;\n}\ninterface GetOrderDetailInboundPort {\n  execute(orderId: string): Promise<OrderDetail>;\n}\n\n// ── Outbound Ports (인프라 인터페이스) ──\ninterface OrderRepositoryPort {\n  save(order: Order): Promise<Order>;\n  findById(id: string): Promise<Order | null>;\n}\ninterface PaymentPort {\n  refund(orderId: string): Promise<void>;\n}\ninterface NotificationPort {\n  send(userId: string, message: string): Promise<void>;\n}\n\n// ── UseCase 1: 주문 생성 ──\nclass CreateOrderUseCase implements CreateOrderInboundPort {\n  constructor(\n    private orderRepo: OrderRepositoryPort,\n    private productRepo: ProductRepositoryPort,\n  ) {}\n\n  async execute(command: CreateOrderCommand): Promise<Order> {\n    const products = await this.productRepo.findByIds(\n      command.items.map(i => i.productId)\n    );\n    const total = calculateTotal(command.items, products);\n    const order = new Order(generateId(), command.userId, total, 'pending');\n    return this.orderRepo.save(order);\n  }\n}\n\n// ── UseCase 2: 주문 취소 (다른 Outbound Port 조합) ──\nclass CancelOrderUseCase implements CancelOrderInboundPort {\n  constructor(\n    private orderRepo: OrderRepositoryPort,\n    private paymentPort: PaymentPort,\n    private notificationPort: NotificationPort,\n  ) {}\n\n  async execute(orderId: string, reason: string): Promise<Order> {\n    const order = await this.orderRepo.findById(orderId);\n    if (order.status === 'shipped') throw new Error('취소 불가');\n    order.status = 'cancelled';\n    await this.paymentPort.refund(orderId);\n    await this.notificationPort.send(order.userId, '주문 취소됨');\n    return this.orderRepo.save(order);\n  }\n}\n\n// ── UseCase 3: 주문 상세 조회 (Repo만 필요) ──\nclass GetOrderDetailUseCase implements GetOrderDetailInboundPort {\n  constructor(private orderRepo: OrderRepositoryPort) {}\n\n  async execute(orderId: string): Promise<OrderDetail> {\n    const order = await this.orderRepo.findById(orderId);\n    return OrderDetail.from(order);\n  }\n}\n\n// ── Driven Adapter (Outbound Port 구현체) ──\nclass PrismaOrderRepository implements OrderRepositoryPort {\n  save(order: Order) { return this.prisma.order.create(...) }\n  findById(id: string) { return this.prisma.order.findUnique(...) }\n}\n\n// ── Controller (Driving Adapter) ── 넘기기만 함\n@Controller('orders')\nclass OrderController {\n  constructor(\n    @Inject('CreateOrderInboundPort')\n    private readonly createOrder: CreateOrderInboundPort,\n    @Inject('CancelOrderInboundPort')\n    private readonly cancelOrder: CancelOrderInboundPort,\n    @Inject('GetOrderDetailInboundPort')\n    private readonly getOrderDetail: GetOrderDetailInboundPort,\n  ) {}\n\n  @Post()\n  create(@Body() body: CreateOrderDto) {\n    const command: CreateOrderCommand = {\n      userId: body.userId, items: body.items\n    };\n    return this.createOrder.execute(command);\n  }\n\n  @Delete(':id')\n  cancel(@Param('id') id: string, @Body() body: CancelDto) {\n    return this.cancelOrder.execute(id, body.reason);\n  }\n\n  @Get(':id')\n  detail(@Param('id') id: string) {\n    return this.getOrderDetail.execute(id);\n  }\n}\n\n// 핵심: 각 UseCase가 필요한 Port만 주입받음\n// CreateOrder → ProductRepo만\n// CancelOrder → Payment + Notification\n// GetOrderDetail → OrderRepo만",
       },
       clean: {
         label: "Clean", sub: "Uncle Bob", color: C.a3,
@@ -156,52 +96,13 @@ create(@Body() body: CreateOrderDto) {
           { name: "Database", type: "ext" },
         ],
         traits: [
-          ["의존성 방향", "안 → 밖 (Dependency Rule)"],
-          ["도메인 순수성", "매우 높음"], ["학습 난이도", "높음"],
-          ["테스트 용이성", "매우 좋음"], ["보일러플레이트", "많음"],
-          ["적합한 프로젝트", "대규모, 복잡한 도메인"],
+          ["의존성 방향", "안 → 밖 (Dependency Rule)"], ["도메인 순수성", "매우 높음"],
+          ["학습 난이도", "높음"], ["테스트 용이성", "매우 좋음"],
+          ["보일러플레이트", "많음"], ["적합한 프로젝트", "대규모, 복잡한 도메인"],
         ],
         pros: ["헥사고날 장점 모두 포함", "Entity와 UseCase 명확히 분리", "비즈니스 규칙 재사용성 최상"],
         cons: ["구현 복잡도 가장 높음", "기능 하나에 만들 파일 많음", "팀 전원 SOLID/DIP 이해 필수"],
-        code: `// ── Entity - 순수 도메인 규칙 (절대 불변) ──
-class Order {
-  static create(productId: string, qty: number, stock: number) {
-    if (qty > stock) throw new Error('재고 이상 주문 불가');
-    return new Order(productId, qty);
-  }
-
-  cancel(reason: string) {
-    if (this.status === 'shipped') throw new Error('취소 불가');
-    this.status = 'cancelled';
-  }
-}
-
-// ── UseCase - 우리 시스템만의 절차 ──
-class CreateOrderUseCase implements CreateOrderInboundPort {
-  constructor(
-    private orderRepo: OrderRepositoryPort,
-    private stockRepo: StockRepositoryPort,
-  ) {}
-
-  async execute(command: CreateOrderCommand) {
-    let stock = await this.stockRepo.getStock(command.productId);
-
-    // 우리 회사만의 비즈니스 로직 (절차)
-    if (command.userRole === 'owner') {
-      stock += 1;
-      await this.stockRepo.update(command.productId, stock);
-    }
-
-    // Entity 규칙은 그대로 적용됨
-    const order = Order.create(
-      command.productId, command.qty, stock
-    );
-    return this.orderRepo.save(order);
-  }
-}
-
-// Entity: 재고 이상 주문 불가 → 어떤 시스템이든 동일
-// UseCase: 사장님이면 재고 +1 → 우리 회사만의 정책`,
+        code: "// ═══════════════════════════════════════\n// Entity 계층 - 순수 도메인 규칙 (절대 불변)\n// ═══════════════════════════════════════\nclass Order {\n  constructor(\n    public readonly id: string,\n    public readonly items: OrderItem[],\n    public totalPrice: number,\n    private status: OrderStatus,\n  ) {}\n\n  static create(productId: string, qty: number, stock: number) {\n    if (qty > stock) throw new Error('재고 이상 주문 불가');\n    return new Order(generateId(), [], 0, 'pending');\n  }\n\n  cancel() {\n    if (this.status === 'shipped')\n      throw new Error('배송 시작된 주문은 취소 불가');\n    if (this.totalPrice > 1000000)\n      throw new Error('100만원 이상은 고객센터 통해서만');\n    this.status = 'cancelled';\n  }\n\n  isRefundable(): boolean {\n    return this.status === 'cancelled'\n      && this.daysSinceOrder() <= 30;\n  }\n}\n\n// ═══════════════════════════════════════\n// UseCase 1: 주문 생성 (우리 시스템만의 절차)\n// ═══════════════════════════════════════\nclass CreateOrderUseCase implements CreateOrderInboundPort {\n  constructor(\n    private orderRepo: OrderRepositoryPort,\n    private stockRepo: StockRepositoryPort,\n  ) {}\n\n  async execute(command: CreateOrderCommand) {\n    let stock = await this.stockRepo.getStock(command.productId);\n\n    // 우리 회사만의 비즈니스 로직\n    if (command.userRole === 'owner') {\n      stock += 1;  // 사장님은 재고 +1\n      await this.stockRepo.update(command.productId, stock);\n    }\n\n    // Entity 규칙은 그대로 적용됨\n    const order = Order.create(\n      command.productId, command.qty, stock\n    );\n    return this.orderRepo.save(order);\n  }\n}\n\n// ═══════════════════════════════════════\n// UseCase 2: 주문 취소\n// Entity.cancel()로 규칙 위임, 절차만 담당\n// ═══════════════════════════════════════\nclass CancelOrderUseCase implements CancelOrderInboundPort {\n  constructor(\n    private orderRepo: OrderRepositoryPort,\n    private paymentGateway: PaymentGatewayPort,\n    private notifier: NotificationPort,\n  ) {}\n\n  async execute(command: CancelOrderCommand) {\n    const order = await this.orderRepo.findById(command.orderId);\n\n    // Entity의 도메인 규칙 호출\n    order.cancel();\n\n    // UseCase 고유 절차\n    if (order.isRefundable()) {\n      await this.paymentGateway.refund(order.id);\n    }\n    await this.orderRepo.save(order);\n    await this.notifier.send(order.userId, '주문 취소됨');\n\n    return OrderResponseDto.from(order);\n  }\n}\n\n// ═══════════════════════════════════════\n// UseCase 3: 주문 상태 변경\n// 같은 Entity 규칙(cancel)을 재사용!\n// ═══════════════════════════════════════\nclass UpdateOrderStatusUseCase {\n  constructor(\n    private orderRepo: OrderRepositoryPort,\n    private notifier: NotificationPort,\n  ) {}\n\n  async execute(command: UpdateStatusCommand) {\n    const order = await this.orderRepo.findById(command.orderId);\n\n    if (command.newStatus === 'cancelled') {\n      order.cancel(); // 같은 Entity 규칙 재사용!\n    }\n\n    await this.orderRepo.save(order);\n    await this.notifier.send(\n      order.userId, `상태: ${command.newStatus}`\n    );\n  }\n}\n\n// 핵심:\n// Entity: \"배송 시작된 건 취소 불가\" → 보편 규칙\n// UseCase: \"취소 시 환불 + 알림\" → 우리 시스템 절차\n// 여러 UseCase가 같은 order.cancel()을 재사용",
       },
     };
 
@@ -217,36 +118,13 @@ class CreateOrderUseCase implements CreateOrderInboundPort {
           { name: "Page", type: "l1", desc: "Template + 실제 데이터" },
         ],
         traits: [
-          ["분류 기준", "컴포넌트 크기/복잡도"],
-          ["재사용성", "높음 (Atom, Molecule)"], ["학습 난이도", "낮음"],
-          ["확장성", "보통"], ["관심사 분리", "UI 중심 (로직 분리 약함)"],
-          ["적합한 프로젝트", "디자인 시스템, UI 라이브러리"],
+          ["분류 기준", "컴포넌트 크기/복잡도"], ["재사용성", "높음 (Atom, Molecule)"],
+          ["학습 난이도", "낮음"], ["확장성", "보통"],
+          ["관심사 분리", "UI 중심 (로직 분리 약함)"], ["적합한 프로젝트", "디자인 시스템, UI 라이브러리"],
         ],
         pros: ["디자인 시스템과 궁합 좋음", "컴포넌트 재사용 극대화", "shadcn/ui와 자연스럽게 매핑"],
         cons: ["Molecule vs Organism 경계 모호", "비즈니스 로직 배치 기준 없음", "기능 추가 시 여러 폴더 수정"],
-        code: `src/
-├── components/
-│   ├── atoms/
-│   │   ├── Button.tsx           # 최소 단위
-│   │   ├── Input.tsx
-│   │   └── Label.tsx
-│   ├── molecules/
-│   │   ├── SearchBar.tsx        # Input + Button
-│   │   ├── FormField.tsx        # Label + Input + Error
-│   │   └── PriceTag.tsx
-│   ├── organisms/
-│   │   ├── Header.tsx           # Logo + Nav + SearchBar
-│   │   ├── ProductCard.tsx      # Image + PriceTag + Button
-│   │   └── OrderForm.tsx
-│   └── templates/
-│       ├── MainLayout.tsx       # 레이아웃 뼈대
-│       └── DashboardLayout.tsx
-├── pages/
-│   ├── HomePage.tsx             # Template + 실제 데이터
-│   └── OrderPage.tsx
-
-// 문제점: "주문" 기능을 수정하려면?
-// → atoms, molecules, organisms, pages 전부 찾아다녀야 함`,
+        code: "src/\n├── components/\n│   ├── atoms/\n│   │   ├── Button.tsx           # 최소 단위\n│   │   ├── Input.tsx\n│   │   └── Label.tsx\n│   ├── molecules/\n│   │   ├── SearchBar.tsx        # Input + Button\n│   │   ├── FormField.tsx        # Label + Input + Error\n│   │   └── PriceTag.tsx\n│   ├── organisms/\n│   │   ├── Header.tsx           # Logo + Nav + SearchBar\n│   │   ├── ProductCard.tsx      # Image + PriceTag + Button\n│   │   └── OrderForm.tsx\n│   └── templates/\n│       ├── MainLayout.tsx       # 레이아웃 뼈대\n│       └── DashboardLayout.tsx\n├── pages/\n│   ├── HomePage.tsx             # Template + 실제 데이터\n│   └── OrderPage.tsx\n\n// 문제점: \"주문\" 기능을 수정하려면?\n// → atoms, molecules, organisms, pages 전부 찾아다녀야 함",
       },
       featureBased: {
         label: "Feature-Based", sub: "기능 단위 구조", color: C.a6,
@@ -258,43 +136,13 @@ class CreateOrderUseCase implements CreateOrderInboundPort {
           { name: "Shared", type: "ext", desc: "여러 기능에서 공유하는 공통 코드" },
         ],
         traits: [
-          ["분류 기준", "비즈니스 기능 (도메인)"],
-          ["재사용성", "보통 (공유는 shared)"], ["학습 난이도", "낮음"],
-          ["확장성", "좋음"], ["관심사 분리", "기능 단위 (로직 + UI 같이)"],
-          ["적합한 프로젝트", "중소규모, 빠른 개발"],
+          ["분류 기준", "비즈니스 기능 (도메인)"], ["재사용성", "보통 (공유는 shared)"],
+          ["학습 난이도", "낮음"], ["확장성", "좋음"],
+          ["관심사 분리", "기능 단위 (로직 + UI 같이)"], ["적합한 프로젝트", "중소규모, 빠른 개발"],
         ],
         pros: ["기능 수정 시 한 폴더만 보면 됨", "팀 분업 쉬움 (기능별 담당)", "Next.js App Router와 자연스러움"],
         cons: ["기능 간 공유 코드 관리 기준 애매", "features 폴더 비대화 가능", "의존성 방향 규칙 없음"],
-        code: `src/
-├── features/
-│   ├── order/                   # "주문" 관련 전부 여기
-│   │   ├── components/
-│   │   │   ├── OrderForm.tsx
-│   │   │   ├── OrderList.tsx
-│   │   │   └── OrderCard.tsx
-│   │   ├── hooks/
-│   │   │   ├── useCreateOrder.ts    # TanStack Query mutation
-│   │   │   └── useOrderList.ts      # TanStack Query query
-│   │   ├── store/
-│   │   │   └── orderFilterStore.ts  # Zustand
-│   │   ├── api/
-│   │   │   └── orderApi.ts
-│   │   ├── types/
-│   │   │   └── order.types.ts
-│   │   └── index.ts                 # barrel export
-│   ├── product/
-│   └── auth/
-├── shared/                      # 공통 코드
-│   ├── components/              # Button, Input 등
-│   ├── hooks/                   # useDebounce 등
-│   └── lib/
-└── app/                         # Next.js App Router
-    ├── (main)/
-    │   ├── orders/page.tsx      # features/order를 import
-    │   └── products/page.tsx
-    └── layout.tsx
-
-// "주문" 수정? → features/order 폴더만 보면 끝`,
+        code: "src/\n├── features/\n│   ├── order/                   # \"주문\" 관련 전부 여기\n│   │   ├── components/\n│   │   │   ├── OrderForm.tsx\n│   │   │   ├── OrderList.tsx\n│   │   │   └── OrderCard.tsx\n│   │   ├── hooks/\n│   │   │   ├── useCreateOrder.ts    # TanStack Query mutation\n│   │   │   └── useOrderList.ts      # TanStack Query query\n│   │   ├── store/\n│   │   │   └── orderFilterStore.ts  # Zustand\n│   │   ├── api/\n│   │   │   └── orderApi.ts\n│   │   ├── types/\n│   │   │   └── order.types.ts\n│   │   └── index.ts                 # barrel export\n│   ├── product/\n│   └── auth/\n├── shared/                      # 공통 코드\n│   ├── components/              # Button, Input 등\n│   ├── hooks/                   # useDebounce 등\n│   └── lib/\n└── app/                         # Next.js App Router\n    ├── (main)/\n    │   ├── orders/page.tsx      # features/order를 import\n    │   └── products/page.tsx\n    └── layout.tsx\n\n// \"주문\" 수정? → features/order 폴더만 보면 끝",
       },
       fsd: {
         label: "FSD", sub: "Feature-Sliced Design", color: C.a7,
@@ -308,110 +156,87 @@ class CreateOrderUseCase implements CreateOrderInboundPort {
           { name: "shared", type: "ext", desc: "공통 유틸, UI 킷, API 클라이언트" },
         ],
         traits: [
-          ["분류 기준", "계층 + 기능 슬라이스"],
-          ["재사용성", "높음 (계층별 명확한 역할)"], ["학습 난이도", "높음"],
-          ["확장성", "매우 좋음"], ["관심사 분리", "강함 (의존성 규칙)"],
-          ["적합한 프로젝트", "대규모, 장기 유지보수"],
+          ["분류 기준", "계층 + 기능 슬라이스"], ["재사용성", "높음 (계층별 명확한 역할)"],
+          ["학습 난이도", "높음"], ["확장성", "매우 좋음"],
+          ["관심사 분리", "강함 (의존성 규칙)"], ["적합한 프로젝트", "대규모, 장기 유지보수"],
         ],
         pros: ["의존성 규칙으로 스파게티 방지", "BE Clean Architecture와 유사한 철학", "대규모 팀 협업에 강함"],
         cons: ["학습 곡선 가장 높음", "작은 프로젝트에는 과도한 구조", "Next.js App Router 매핑 시 고민 필요"],
-        code: `src/
-├── app/                         # Layer 1: 앱 설정
-│   ├── providers.tsx
-│   ├── layout.tsx
-│   └── (routes)/
-│       ├── orders/page.tsx
-│       └── products/page.tsx
-├── pages/                       # Layer 2: 페이지 조합
-│   ├── order-list/
-│   │   └── ui/OrderListPage.tsx
-│   └── order-detail/
-│       └── ui/OrderDetailPage.tsx
-├── widgets/                     # Layer 3: 독립 UI 블록
-│   ├── header/
-│   │   └── ui/Header.tsx
-│   └── order-summary/
-│       └── ui/OrderSummary.tsx
-├── features/                    # Layer 4: 유저 행위
-│   ├── create-order/
-│   │   ├── ui/CreateOrderForm.tsx
-│   │   ├── model/useCreateOrder.ts
-│   │   └── api/createOrderApi.ts
-│   └── cancel-order/
-│       ├── ui/CancelOrderButton.tsx
-│       └── model/useCancelOrder.ts
-├── entities/                    # Layer 5: 비즈니스 엔티티
-│   ├── order/
-│   │   ├── ui/OrderCard.tsx
-│   │   ├── model/order.types.ts
-│   │   ├── model/orderStore.ts
-│   │   └── api/orderApi.ts
-│   └── product/
-│       └── model/product.types.ts
-└── shared/                      # Layer 6: 공통
-    ├── ui/                      # shadcn/ui
-    ├── api/                     # axios instance
-    └── lib/                     # utils
-
-// 의존성 규칙 (위 → 아래만 import 가능):
-// app → pages → widgets → features → entities → shared
-// features는 entities를 import 가능
-// entities는 features를 절대 import 불가!`,
+        code: "src/\n├── app/                         # Layer 1: 앱 설정\n│   ├── providers.tsx\n│   ├── layout.tsx\n│   └── (routes)/\n│       ├── orders/page.tsx\n│       └── products/page.tsx\n├── pages/                       # Layer 2: 페이지 조합\n│   ├── order-list/\n│   │   └── ui/OrderListPage.tsx\n│   └── order-detail/\n│       └── ui/OrderDetailPage.tsx\n├── widgets/                     # Layer 3: 독립 UI 블록\n│   ├── header/\n│   │   └── ui/Header.tsx\n│   └── order-summary/\n│       └── ui/OrderSummary.tsx\n├── features/                    # Layer 4: 유저 행위\n│   ├── create-order/\n│   │   ├── ui/CreateOrderForm.tsx\n│   │   ├── model/useCreateOrder.ts\n│   │   └── api/createOrderApi.ts\n│   └── cancel-order/\n│       ├── ui/CancelOrderButton.tsx\n│       └── model/useCancelOrder.ts\n├── entities/                    # Layer 5: 비즈니스 엔티티\n│   ├── order/\n│   │   ├── ui/OrderCard.tsx\n│   │   ├── model/order.types.ts\n│   │   ├── model/orderStore.ts\n│   │   └── api/orderApi.ts\n│   └── product/\n│       └── model/product.types.ts\n└── shared/                      # Layer 6: 공통\n    ├── ui/                      # shadcn/ui\n    ├── api/                     # axios instance\n    └── lib/                     # utils\n\n// 의존성 규칙 (위 → 아래만 import 가능):\n// app → pages → widgets → features → entities → shared\n// features는 entities를 import 가능\n// entities는 features를 절대 import 불가!",
       },
     };
 
-    const beConcepts = [
+    // concepts를 각 아키텍처에 직접 추가
+    beArchs.layered.concepts = [
+      { term: "Controller", emoji: "🎛️", color: C.a1, def: "HTTP 요청을 받아 처리하는 진입점. Layered에서는 비즈니스 로직도 여기에 섞이기 쉬움" },
+      { term: "Service", emoji: "⚙️", color: C.a1, def: "Controller에서 호출하는 비즈니스 로직 계층. 실무에서는 DB 호출 래퍼가 되기 쉬움 (Fat Service 문제)" },
+      { term: "Repository", emoji: "🗄️", color: C.a1, def: "DB 접근 계층. ORM(Prisma, TypeORM)을 직접 사용", ex: "this.prisma.order.findUnique({ where: { id } })" },
+      { term: "DTO", emoji: "📨", color: C.a1, def: "Data Transfer Object. 계층 간 데이터 전달 객체", ex: "class CreateOrderDto { userId: string; items: ... }" },
+    ];
+    beArchs.hexagonal.concepts = [
       { term: "Port", emoji: "📋", color: C.a2, def: "인터페이스 정의 (계약). 능동적으로 뭘 하지 않음", ex: "interface OrderRepositoryPort { save(order): Promise<Order> }" },
       { term: "Adapter", emoji: "🔌", color: C.a2, def: "Port를 실제로 구현하는 구현체", ex: "class PrismaOrderRepo implements OrderRepositoryPort { ... }" },
-      { term: "Driving", emoji: "➡️", color: C.a3, def: "앱을 \"구동하는\" 쪽 — Controller, CLI, GraphQL" },
-      { term: "Driven", emoji: "⬅️", color: C.a4, def: "앱에 의해 \"구동당하는\" 쪽 — Repo Impl, 외부 API" },
+      { term: "Driving Adapter", emoji: "➡️", color: C.a3, def: "앱을 \"구동하는\" 쪽 — Controller, CLI, GraphQL" },
+      { term: "Driven Adapter", emoji: "⬅️", color: C.a4, def: "앱에 의해 \"구동당하는\" 쪽 — Repo Impl, 외부 API" },
       { term: "DI", emoji: "💉", color: C.a5, def: "Dependency Injection. 필요한 걸 직접 만들지 않고 외부에서 주입", ex: "{ provide: 'OrderRepoPort', useClass: PrismaOrderRepo }" },
-      { term: "Command", emoji: "📦", color: C.a6, def: "UseCase 입력 데이터 객체. DTO → 도메인 언어로 변환" },
-      { term: "Entity", emoji: "💎", color: C.a7, def: "순수 도메인 규칙 (Clean 필수). 어떤 시스템이든 동일", ex: "Entity: 재고 이상 주문 불가 / UseCase: 사장님은 +1" },
+      { term: "Command", emoji: "📦", color: C.a6, def: "UseCase 입력 데이터 객체. DTO(HTTP)를 도메인 언어로 변환한 것" },
+      { term: "UseCase", emoji: "🎯", color: C.a2, def: "하나의 구체적 비즈니스 행위. Inbound Port를 구현", ex: "CreateOrderUseCase, CancelOrderUseCase" },
     ];
-
-    const feConcepts = [
-      { term: "Atom", emoji: "⚛️", color: C.a5, def: "최소 UI 단위 — Button, Input, Label" },
-      { term: "Feature", emoji: "📦", color: C.a6, def: "하나의 비즈니스 기능 단위. 관련 코드를 한 곳에 모음" },
-      { term: "Slice", emoji: "🍕", color: C.a7, def: "FSD에서 각 Layer 안의 기능 단위 폴더", ex: "features/create-order, entities/product" },
-      { term: "Segment", emoji: "📂", color: C.a2, def: "Slice 내부 구조 — ui, model, api, lib, config" },
-      { term: "Public API", emoji: "🚪", color: C.a3, def: "index.ts로 외부 노출할 것만 export. 내부 캡슐화" },
-      { term: "의존성 규칙", emoji: "⬇️", color: C.a4, def: "FSD 핵심. app→pages→widgets→features→entities→shared. 역방향 금지" },
+    beArchs.clean.concepts = [
+      { term: "Entity", emoji: "💎", color: "#FFD700", def: "순수 도메인 규칙 (절대 불변). 어떤 시스템에 가져가도 동일하게 적용", ex: "재고 이상 주문 불가, 배송 시작된 건 취소 불가" },
+      { term: "UseCase", emoji: "🎯", color: C.a3, def: "우리 시스템만의 절차. Entity 규칙을 호출하고 외부 서비스를 조율", ex: "사장님이면 재고 +1 → Entity.create() 호출" },
+      { term: "Dependency Rule", emoji: "⬇️", color: C.a4, def: "의존성은 항상 안쪽(Entity)을 향해야 함. Entity는 바깥 세계를 절대 모름" },
+      { term: "Port / Adapter", emoji: "🔌", color: C.a2, def: "헥사고날과 동일. 안과 밖의 경계를 인터페이스로 분리" },
+      { term: "DI", emoji: "💉", color: C.a5, def: "Dependency Injection. UseCase에 Port 구현체를 외부에서 주입" },
+      { term: "Command", emoji: "📦", color: C.a6, def: "UseCase 입력 데이터 객체. Controller(외부) → UseCase(내부) 데이터 전달" },
     ];
-
-    // ─── Shared Components ───
+    feArchs.atomic.concepts = [
+      { term: "Atom", emoji: "⚛️", color: C.a5, def: "더 이상 쪼갤 수 없는 최소 UI 단위", ex: "Button, Input, Label, Icon" },
+      { term: "Molecule", emoji: "🧬", color: C.a5, def: "Atom들의 조합으로 하나의 기능을 수행", ex: "SearchBar = Input + Button" },
+      { term: "Organism", emoji: "🦠", color: C.a5, def: "Molecule + Atom의 복합체. 독립적 UI 영역", ex: "Header = Logo + Nav + SearchBar" },
+      { term: "Template", emoji: "📐", color: C.a5, def: "페이지의 레이아웃 구조. 실제 데이터 없는 와이어프레임" },
+      { term: "Page", emoji: "📄", color: C.a5, def: "Template에 실제 데이터를 주입한 최종 결과물" },
+    ];
+    feArchs.featureBased.concepts = [
+      { term: "Feature", emoji: "📦", color: C.a6, def: "하나의 비즈니스 기능 단위. 관련 코드(UI, 훅, API, 타입)를 한 폴더에 모음", ex: "features/order/, features/auth/" },
+      { term: "Shared", emoji: "🔗", color: C.a6, def: "여러 feature에서 공유하는 공통 코드", ex: "shared/components/Button, shared/hooks/useDebounce" },
+      { term: "Barrel Export", emoji: "🚪", color: C.a6, def: "index.ts로 feature의 공개 API만 export. 내부 구현 캡슐화", ex: "import { OrderForm } from '@/features/order'" },
+      { term: "Colocation", emoji: "📍", color: C.a6, def: "관련 코드를 물리적으로 가까이 배치하는 원칙. feature 폴더의 핵심 철학" },
+    ];
+    feArchs.fsd.concepts = [
+      { term: "Layer", emoji: "🏗️", color: C.a7, def: "app → pages → widgets → features → entities → shared. 6단계 계층", ex: "위 계층은 아래만 import 가능. 역방향 금지!" },
+      { term: "Slice", emoji: "🍕", color: C.a7, def: "각 Layer 안의 기능 단위 폴더", ex: "features/create-order, entities/product" },
+      { term: "Segment", emoji: "📂", color: C.a7, def: "Slice 내부 구조 분류", ex: "ui/, model/, api/, lib/, config/" },
+      { term: "Public API", emoji: "🚪", color: C.a3, def: "index.ts로 외부 노출할 것만 export. Slice 간 캡슐화의 핵심" },
+      { term: "의존성 규칙", emoji: "⬇️", color: C.a4, def: "FSD의 핵심 규칙. BE의 Dependency Rule과 같은 철학", ex: "features → entities ✓ / entities → features ✗" },
+    ];
 
     function FlowDiagram({ items, color }) {
       const typeMap = {
-        ext:     { bg: "#1a1a2e", bd: "#333355", tx: C.dim },
-        core:    { bg: color + "35", bd: color, tx: "#fff" },
-        adapter: { bg: "#2a2a4a", bd: color + "88", tx: C.text },
-        port:    { bg: color + "15", bd: color + "55", tx: C.dim },
-        entity:  { bg: "#FFD70018", bd: "#FFD700", tx: "#FFD700" },
-        l1:      { bg: color + "15", bd: color + "44", tx: C.dim },
-        l2:      { bg: color + "22", bd: color + "55", tx: C.dim },
-        l3:      { bg: color + "30", bd: color + "77", tx: C.text },
-        l4:      { bg: color + "40", bd: color + "99", tx: "#fff" },
-        l5:      { bg: color + "50", bd: color, tx: "#fff" },
+        ext:     { bg: "#12122a", bd: "#2a2a48", tx: C.muted },
+        core:    { bg: color + "22", bd: color + "88", tx: "#fff" },
+        adapter: { bg: "#1a1a34", bd: color + "55", tx: C.dim },
+        port:    { bg: color + "0c", bd: color + "33", tx: C.dim },
+        entity:  { bg: "#FFD70010", bd: "#FFD70066", tx: "#FFD700" },
+        l1: { bg: color+"0c", bd: color+"33", tx: C.dim },
+        l2: { bg: color+"14", bd: color+"44", tx: C.dim },
+        l3: { bg: color+"1c", bd: color+"55", tx: C.text },
+        l4: { bg: color+"24", bd: color+"77", tx: "#fff" },
+        l5: { bg: color+"30", bd: color+"99", tx: "#fff" },
       };
       return (
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-          {items.map((it, i) => {
+        <div style={{ display:"flex", flexDirection:"column", alignItems:"center" }}>
+          {items.map((it,i) => {
             const s = typeMap[it.type] || typeMap.core;
             return (
-              <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%" }}>
-                {i > 0 && (
-                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", height: 18 }}>
-                    <div style={{ width: 2, height: 10, background: color + "40" }} />
-                    <div style={{ width: 0, height: 0, borderLeft: "4px solid transparent", borderRight: "4px solid transparent", borderTop: "5px solid " + color + "66" }} />
-                  </div>
-                )}
-                <div style={{
-                  background: s.bg, border: "1.5px solid " + s.bd, borderRadius: it.type === "entity" ? 12 : 8,
-                  padding: "9px 14px", width: "100%", maxWidth: 360, textAlign: "center",
-                }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: s.tx }}>{it.name}</div>
-                  {it.desc && <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>{it.desc}</div>}
+              <div key={i} style={{ display:"flex", flexDirection:"column", alignItems:"center", width:"100%" }}>
+                {i>0 && <div style={{ display:"flex", flexDirection:"column", alignItems:"center", height:20, opacity:0.6 }}>
+                  <div style={{ width:1.5, height:12, background:color+"44" }} />
+                  <div style={{ width:0, height:0, borderLeft:"3.5px solid transparent", borderRight:"3.5px solid transparent", borderTop:"4.5px solid "+color+"66" }} />
+                </div>}
+                <div style={{ background:s.bg, border:"1px solid "+s.bd, borderRadius:it.type==="entity"?14:10, padding:"10px 16px", width:"100%", maxWidth:380, textAlign:"center" }}>
+                  <div style={{ fontSize:12.5, fontWeight:700, color:s.tx }}>{it.name}</div>
+                  {it.desc && <div style={{ fontSize:10.5, color:C.muted, marginTop:3 }}>{it.desc}</div>}
                 </div>
               </div>
             );
@@ -421,92 +246,67 @@ class CreateOrderUseCase implements CreateOrderInboundPort {
     }
 
     function Badge({ text, good }) {
-      return (
-        <span style={{
-          fontSize: 10, padding: "3px 10px", borderRadius: 20, display: "inline-block", margin: 2,
-          background: good ? "#2a4a3a" : "#3a1a1a", color: good ? C.a3 : C.a4,
-          border: "1px solid " + (good ? "#2a5a3a" : "#4a2a2a"),
-        }}>
-          {good ? "✓" : "✗"} {text}
-        </span>
-      );
+      return <span style={{ fontSize:10, padding:"4px 12px", borderRadius:20, display:"inline-block", margin:"3px 2px", background:good?"#15291f":"#2d1515", color:good?"#6fd68a":"#e87070", border:"1px solid "+(good?"#1d3d28":"#3d1d1d") }}>{good?"✓":"✗"} {text}</span>;
     }
 
     function ConceptCard({ item }) {
       return (
-        <div style={{ background: C.card, borderRadius: 10, padding: "11px 14px", border: "1px solid " + C.border }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3 }}>
-            <span style={{ fontSize: 15 }}>{item.emoji}</span>
-            <span style={{ fontSize: 13, fontWeight: 700, color: item.color }}>{item.term}</span>
+        <div style={{ background:C.card, borderRadius:12, padding:"12px 16px", border:"1px solid "+C.border }}>
+          <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:4 }}>
+            <span style={{ fontSize:16 }}>{item.emoji}</span>
+            <span className="mono" style={{ fontSize:13, fontWeight:700, color:item.color }}>{item.term}</span>
           </div>
-          <div style={{ fontSize: 11, color: C.dim, lineHeight: 1.5 }}>{item.def}</div>
-          {item.ex && (
-            <div style={{ fontSize: 10, color: "#6a8aaa", marginTop: 5, background: "#0a0a18", padding: "5px 10px", borderRadius: 6 }}>{item.ex}</div>
-          )}
+          <div style={{ fontSize:12, color:C.dim, lineHeight:1.6 }}>{item.def}</div>
+          {item.ex && <div className="mono" style={{ fontSize:10.5, color:"#6090b0", marginTop:6, background:"#080814", padding:"6px 10px", borderRadius:8, border:"1px solid #141430" }}>{item.ex}</div>}
         </div>
       );
     }
 
-    function ArchSection({ archs, concepts, label }) {
+    function ArchSection({ archs, label }) {
       const keys = Object.keys(archs);
       const [active, setActive] = useState(keys[0]);
       const [sec, setSec] = useState("flow");
       const a = archs[active];
-
+      const concepts = a.concepts || [];
       return (
-        <div style={{ marginBottom: 32 }}>
-          <h2 style={{ fontSize: 17, fontWeight: 800, color: "#fff", marginBottom: 14, textAlign: "center" }}>{label}</h2>
-          <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
-            {keys.map(k => (
-              <button key={k} onClick={() => { setActive(k); setSec("flow"); }} style={{
-                flex: 1, padding: "10px 4px", background: active === k ? archs[k].color + "20" : C.card,
-                border: "1.5px solid " + (active === k ? archs[k].color : C.border), borderRadius: 8,
-                color: active === k ? archs[k].color : C.dim, fontSize: 13, fontWeight: active === k ? 700 : 500,
-                cursor: "pointer", fontFamily: "inherit",
-              }}>
-                <div>{archs[k].label}</div>
-                <div style={{ fontSize: 9, opacity: 0.7, marginTop: 2 }}>{archs[k].sub}</div>
-              </button>
-            ))}
+        <div className="fade-in" style={{ marginBottom:40 }}>
+          <h2 style={{ fontSize:18, fontWeight:800, color:"#fff", marginBottom:16, textAlign:"center" }}>{label}</h2>
+          <div style={{ display:"flex", gap:6, marginBottom:16 }}>
+            {keys.map(k => {
+              const ar=archs[k]; const isA=active===k;
+              return <button key={k} onClick={()=>{setActive(k);setSec("flow")}} style={{ flex:1, padding:"12px 4px", background:isA?ar.color+"14":C.card, border:"1.5px solid "+(isA?ar.color+"66":C.border), borderRadius:10, color:isA?ar.color:C.dim, fontSize:13, fontWeight:isA?700:500 }}>
+                <div>{ar.label}</div><div style={{ fontSize:9.5, opacity:0.6, marginTop:3 }}>{ar.sub}</div>
+              </button>;
+            })}
           </div>
-          <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginBottom: 14, lineHeight: 1.5, padding: "0 8px" }}>{a.summary}</div>
-          <div style={{ display: "flex", gap: 4, padding: 3, background: C.card, borderRadius: 8, marginBottom: 14 }}>
-            {[["flow","흐름도"],["code","코드 / 구조"],["traits","특성"]].map(([id,l]) => (
-              <button key={id} onClick={() => setSec(id)} style={{
-                flex: 1, padding: "7px 0", background: sec === id ? a.color + "18" : "transparent",
-                border: "none", borderRadius: 6, color: sec === id ? a.color : C.dim,
-                fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit",
-              }}>{l}</button>
-            ))}
+          <div style={{ fontSize:12.5, color:C.dim, textAlign:"center", marginBottom:16, lineHeight:1.6, padding:"0 12px" }}>{a.summary}</div>
+          <div style={{ display:"flex", gap:2, padding:3, background:C.card, borderRadius:10, marginBottom:16 }}>
+            {[["flow","흐름도"],["code","코드 / 구조"],["traits","특성"]].map(([id,l])=>
+              <button key={id} onClick={()=>setSec(id)} style={{ flex:1, padding:"8px 0", background:sec===id?a.color+"15":"transparent", border:"none", borderRadius:8, color:sec===id?a.color:C.muted, fontSize:12, fontWeight:600 }}>{l}</button>
+            )}
           </div>
-          {sec === "flow" && (
-            <div style={{ background: C.card, borderRadius: 12, padding: 18, border: "1px solid " + a.color + "18" }}>
+          <div className="fade-in" key={active+sec}>
+            {sec==="flow" && <div style={{ background:C.card, borderRadius:14, padding:20, border:"1px solid "+a.color+"15" }}>
               <FlowDiagram items={a.flow} color={a.color} />
-              <div style={{ marginTop: 16, textAlign: "center" }}>
-                {a.pros.map((p,i) => <Badge key={"p"+i} text={p} good={true} />)}
-                {a.cons.map((c,i) => <Badge key={"c"+i} text={c} good={false} />)}
+              <div style={{ marginTop:18, textAlign:"center" }}>
+                {a.pros.map((p,i)=><Badge key={"p"+i} text={p} good={true}/>)}
+                {a.cons.map((c,i)=><Badge key={"c"+i} text={c} good={false}/>)}
               </div>
-            </div>
-          )}
-          {sec === "code" && (
-            <div style={{ background: "#08081a", borderRadius: 12, padding: 14, border: "1px solid " + a.color + "18", overflow: "auto" }}>
-              <pre style={{ margin: 0, fontSize: 10.5, lineHeight: 1.6, color: "#c0c0d0", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{a.code}</pre>
-            </div>
-          )}
-          {sec === "traits" && (
-            <div style={{ background: C.card, borderRadius: 12, padding: 16, border: "1px solid " + a.color + "18" }}>
-              {a.traits.map(([k,v],i) => (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: i < a.traits.length-1 ? "1px solid " + C.border : "none" }}>
-                  <span style={{ fontSize: 12, color: C.dim }}>{k}</span>
-                  <span style={{ fontSize: 12, color: a.color, fontWeight: 600 }}>{v}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          <div style={{ marginTop: 18 }}>
-            <h3 style={{ fontSize: 13, fontWeight: 700, color: "#fff", marginBottom: 10, textAlign: "center" }}>핵심 개념</h3>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {concepts.map((c,i) => <ConceptCard key={i} item={c} />)}
+            </div>}
+            {sec==="code" && <div style={{ background:"#060610", borderRadius:14, padding:16, border:"1px solid "+a.color+"15", overflow:"auto", maxHeight:520 }}>
+              <pre className="mono" style={{ margin:0, fontSize:10.5, lineHeight:1.7, color:"#b0b0c8", whiteSpace:"pre-wrap", wordBreak:"break-word" }}>{a.code}</pre>
+            </div>}
+            {sec==="traits" && <div style={{ background:C.card, borderRadius:14, padding:18, border:"1px solid "+a.color+"15" }}>
+              {a.traits.map(([k,v],i)=><div key={i} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"8px 0", borderBottom:i<a.traits.length-1?"1px solid "+C.border:"none" }}>
+                <span style={{ fontSize:12.5, color:C.dim }}>{k}</span>
+                <span className="mono" style={{ fontSize:12, color:a.color, fontWeight:600 }}>{v}</span>
+              </div>)}
+            </div>}
+          </div>
+          <div style={{ marginTop:24 }}>
+            <h3 style={{ fontSize:14, fontWeight:700, color:"#fff", marginBottom:12, textAlign:"center" }}>핵심 개념</h3>
+            <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+              {concepts.map((c,i)=><ConceptCard key={i} item={c}/>)}
             </div>
           </div>
         </div>
@@ -515,72 +315,51 @@ class CreateOrderUseCase implements CreateOrderInboundPort {
 
     function SummaryTab() {
       const groups = [
-        { cat: "BE", items: [
-          { l: "Layered", r: "위에서 아래로 의존", c: C.a1 },
-          { l: "Hexagonal", r: "안과 밖의 경계를 Port로 분리", c: C.a2 },
-          { l: "Clean", r: "안쪽 내부도 Entity와 UseCase로 분리", c: C.a3 },
-        ]},
-        { cat: "FE", items: [
-          { l: "Atomic", r: "컴포넌트 크기로 분류 (UI 중심)", c: C.a5 },
-          { l: "Feature-Based", r: "기능 단위로 코드를 모음 (실용적)", c: C.a6 },
-          { l: "FSD", r: "계층 + 슬라이스 + 의존성 규칙 (체계적)", c: C.a7 },
-        ]},
+        { cat:"BE 한 줄 요약", items:[{l:"Layered",r:"위에서 아래로 의존",c:C.a1},{l:"Hexagonal",r:"안과 밖의 경계를 Port로 분리",c:C.a2},{l:"Clean",r:"안쪽 내부도 Entity와 UseCase로 분리",c:C.a3}]},
+        { cat:"FE 한 줄 요약", items:[{l:"Atomic",r:"컴포넌트 크기로 분류 (UI 중심)",c:C.a5},{l:"Feature-Based",r:"기능 단위로 코드를 모음 (실용적)",c:C.a6},{l:"FSD",r:"계층 + 슬라이스 + 의존성 규칙 (체계적)",c:C.a7}]},
       ];
-      const pairs = [
-        { be: "Layered", fe: "Atomic Design", d: "단순 분류. 구조 강제 없음", c: C.a1 },
-        { be: "Hexagonal", fe: "Feature-Based", d: "실용적 분리. 팀 컨벤션 의존", c: C.a2 },
-        { be: "Clean", fe: "FSD", d: "엄격한 규칙. 의존성 방향 강제", c: C.a3 },
-      ];
-
       return (
-        <div>
-          {groups.map((g,gi) => (
-            <div key={gi} style={{ marginBottom: 24 }}>
-              <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", textAlign: "center", marginBottom: 12 }}>{g.cat} 한 줄 요약</h3>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {g.items.map((it,i) => (
-                  <div key={i} style={{
-                    background: C.card, borderRadius: 10, padding: "12px 16px",
-                    borderLeft: "3px solid " + it.c, display: "flex", justifyContent: "space-between", alignItems: "center",
-                  }}>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: it.c }}>{it.l}</span>
-                    <span style={{ fontSize: 11, color: C.dim, textAlign: "right", flex: 1, marginLeft: 16 }}>{it.r}</span>
-                  </div>
-                ))}
-              </div>
+        <div className="fade-in">
+          {groups.map((g,gi)=><div key={gi} style={{ marginBottom:28 }}>
+            <h3 style={{ fontSize:15, fontWeight:700, color:"#fff", textAlign:"center", marginBottom:12 }}>{g.cat}</h3>
+            <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+              {g.items.map((it,i)=><div key={i} style={{ background:C.card, borderRadius:12, padding:"14px 18px", borderLeft:"3px solid "+it.c, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                <span className="mono" style={{ fontSize:13, fontWeight:700, color:it.c }}>{it.l}</span>
+                <span style={{ fontSize:12, color:C.dim, textAlign:"right", flex:1, marginLeft:16 }}>{it.r}</span>
+              </div>)}
             </div>
-          ))}
-          <div style={{ background: "linear-gradient(135deg, #1a1a3a, #12122a)", borderRadius: 12, padding: 20, border: "1px solid #ffffff10", marginTop: 20 }}>
-            <h3 style={{ fontSize: 14, fontWeight: 700, color: "#fff", textAlign: "center", marginBottom: 12 }}>BE ↔ FE 대응 관계</h3>
-            {pairs.map((r,i) => (
-              <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: i < 2 ? 10 : 0, padding: "8px 12px", background: r.c + "10", borderRadius: 8, border: "1px solid " + r.c + "22" }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: r.c, minWidth: 80 }}>{r.be}</span>
-                <span style={{ fontSize: 14, color: C.muted }}>↔</span>
-                <span style={{ fontSize: 12, fontWeight: 700, color: r.c, minWidth: 100 }}>{r.fe}</span>
-                <span style={{ fontSize: 10, color: C.dim, flex: 1, textAlign: "right" }}>{r.d}</span>
+          </div>)}
+          <div style={{ background:"linear-gradient(145deg, #10102a, #0c0c1a)", borderRadius:14, padding:22, border:"1px solid #ffffff08", marginTop:8 }}>
+            <h3 style={{ fontSize:15, fontWeight:700, color:"#fff", textAlign:"center", marginBottom:14 }}>BE ↔ FE 대응 관계</h3>
+            {[{be:"Layered",fe:"Atomic Design",d:"단순 분류. 구조 강제 없음",c:C.a1},{be:"Hexagonal",fe:"Feature-Based",d:"실용적 분리. 팀 컨벤션 의존",c:C.a2},{be:"Clean",fe:"FSD",d:"엄격한 규칙. 의존성 방향 강제",c:C.a3}].map((r,i)=>
+              <div key={i} style={{ display:"flex", alignItems:"center", gap:10, marginBottom:i<2?10:0, padding:"10px 14px", background:r.c+"0a", borderRadius:10, border:"1px solid "+r.c+"18" }}>
+                <span className="mono" style={{ fontSize:12, fontWeight:700, color:r.c, minWidth:78 }}>{r.be}</span>
+                <span style={{ fontSize:13, color:C.muted }}>↔</span>
+                <span className="mono" style={{ fontSize:12, fontWeight:700, color:r.c, minWidth:100 }}>{r.fe}</span>
+                <span style={{ fontSize:10.5, color:C.dim, flex:1, textAlign:"right" }}>{r.d}</span>
               </div>
-            ))}
+            )}
           </div>
-          <div style={{ background: C.card, borderRadius: 12, padding: 16, marginTop: 16, border: "1px solid " + C.border }}>
-            <h3 style={{ fontSize: 13, fontWeight: 700, color: "#fff", textAlign: "center", marginBottom: 10 }}>핵심 한 문장</h3>
-            <div style={{ fontSize: 12, color: C.dim, textAlign: "center", lineHeight: 1.8 }}>
-              <div style={{ marginBottom: 6 }}>"헥사고날의 안쪽은 <span style={{ color: C.a2 }}>방 하나</span>, Clean의 안쪽은 <span style={{ color: C.a3 }}>방 두 개</span>"</div>
-              <div style={{ marginBottom: 6 }}>"Entity는 <span style={{ color: "#FFD700" }}>절대 불변 규칙</span>, UseCase는 <span style={{ color: C.a2 }}>우리 시스템 절차</span>"</div>
-              <div>"FSD의 의존성 규칙 = FE 버전의 <span style={{ color: C.a7 }}>Dependency Rule</span>"</div>
+          <div style={{ background:C.card, borderRadius:14, padding:20, marginTop:16, border:"1px solid "+C.border }}>
+            <h3 style={{ fontSize:14, fontWeight:700, color:"#fff", textAlign:"center", marginBottom:12 }}>핵심 한 문장</h3>
+            <div style={{ fontSize:13, color:C.dim, textAlign:"center", lineHeight:2 }}>
+              <div>"헥사고날의 안쪽은 <span style={{ color:C.a2, fontWeight:600 }}>방 하나</span>, Clean의 안쪽은 <span style={{ color:C.a3, fontWeight:600 }}>방 두 개</span>"</div>
+              <div>"Entity는 <span style={{ color:"#FFD700", fontWeight:600 }}>절대 불변 규칙</span>, UseCase는 <span style={{ color:C.a2, fontWeight:600 }}>우리 시스템 절차</span>"</div>
+              <div>"FSD의 의존성 규칙 = FE 버전의 <span style={{ color:C.a7, fontWeight:600 }}>Dependency Rule</span>"</div>
             </div>
           </div>
-          <div style={{ background: C.card, borderRadius: 12, padding: 16, marginTop: 16, border: "1px solid " + C.a2 + "22" }}>
-            <h3 style={{ fontSize: 13, fontWeight: 700, color: C.a2, textAlign: "center", marginBottom: 10 }}>💉 DI로 인프라 교체 (BE)</h3>
-            <div style={{ background: "#0a0a18", borderRadius: 6, padding: "8px 12px", marginBottom: 8 }}>
-              <div style={{ fontSize: 9, color: C.muted, marginBottom: 2 }}>BEFORE — Prisma</div>
-              <code style={{ fontSize: 10, color: C.a1 }}>{"{ provide: 'OrderRepoPort', useClass: PrismaOrderRepo }"}</code>
+          <div style={{ background:C.card, borderRadius:14, padding:18, marginTop:16, border:"1px solid "+C.a2+"18" }}>
+            <h3 style={{ fontSize:13, fontWeight:700, color:C.a2, textAlign:"center", marginBottom:12 }}>💉 DI로 인프라 교체 (BE)</h3>
+            <div className="mono" style={{ background:"#060610", borderRadius:8, padding:"10px 14px", marginBottom:10, border:"1px solid #141430" }}>
+              <div style={{ fontSize:9.5, color:C.muted, marginBottom:3 }}>BEFORE — Prisma</div>
+              <code style={{ fontSize:10.5, color:C.a1 }}>{"{ provide: 'OrderRepoPort', useClass: PrismaOrderRepo }"}</code>
             </div>
-            <div style={{ textAlign: "center", fontSize: 14, color: C.muted }}>↓</div>
-            <div style={{ background: "#0a0a18", borderRadius: 6, padding: "8px 12px", marginTop: 8 }}>
-              <div style={{ fontSize: 9, color: C.muted, marginBottom: 2 }}>AFTER — MongoDB</div>
-              <code style={{ fontSize: 10, color: C.a3 }}>{"{ provide: 'OrderRepoPort', useClass: MongoOrderRepo }"}</code>
+            <div style={{ textAlign:"center", fontSize:14, color:C.muted, margin:"4px 0" }}>↓</div>
+            <div className="mono" style={{ background:"#060610", borderRadius:8, padding:"10px 14px", marginTop:10, border:"1px solid #141430" }}>
+              <div style={{ fontSize:9.5, color:C.muted, marginBottom:3 }}>AFTER — MongoDB</div>
+              <code style={{ fontSize:10.5, color:C.a3 }}>{"{ provide: 'OrderRepoPort', useClass: MongoOrderRepo }"}</code>
             </div>
-            <p style={{ fontSize: 10, color: C.muted, textAlign: "center", marginTop: 8, marginBottom: 0 }}>UseCase 코드 변경 없음. Module 설정만 교체.</p>
+            <p style={{ fontSize:11, color:C.muted, textAlign:"center", marginTop:10, marginBottom:0 }}>UseCase 코드 변경 없음. Module 설정만 교체.</p>
           </div>
         </div>
       );
@@ -588,28 +367,22 @@ class CreateOrderUseCase implements CreateOrderInboundPort {
 
     function App() {
       const [tab, setTab] = useState("be");
-
+      const tabs = [{id:"be",label:"Backend",color:C.a1},{id:"fe",label:"Frontend",color:C.a5},{id:"summary",label:"Summary",color:C.a3}];
       return (
-        <div style={{ background: C.bg, minHeight: "100vh", padding: "20px 16px", maxWidth: 540, margin: "0 auto" }}>
-          <div style={{ textAlign: "center", marginBottom: 24 }}>
-            <h1 style={{ fontSize: 20, fontWeight: 800, color: "#fff", margin: 0 }}>Architecture Guide</h1>
-            <p style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>Backend & Frontend 아키텍처 비교</p>
+        <div style={{ background:C.bg, minHeight:"100vh", padding:"28px 16px 40px", maxWidth:560, margin:"0 auto" }}>
+          <div style={{ textAlign:"center", marginBottom:28 }}>
+            <div style={{ fontSize:11, color:C.muted, letterSpacing:"0.15em", textTransform:"uppercase", marginBottom:8 }}>Software Engineering</div>
+            <h1 style={{ fontSize:24, fontWeight:800, color:"#fff", margin:0, letterSpacing:"-0.03em" }}>Architecture Guide</h1>
+            <p style={{ fontSize:12.5, color:C.dim, marginTop:8 }}>Backend & Frontend 아키텍처 비교</p>
+            <div style={{ width:40, height:2, background:"linear-gradient(90deg, "+C.a1+", "+C.a5+")", margin:"14px auto 0", borderRadius:2 }} />
           </div>
-          <div style={{ display: "flex", gap: 4, marginBottom: 24, padding: 3, background: C.card, borderRadius: 8 }}>
-            {[["be","Backend",C.a1],["fe","Frontend",C.a5],["summary","Summary",C.a3]].map(([id,l,c]) => (
-              <button key={id} onClick={() => setTab(id)} style={{
-                flex: 1, padding: "9px 0", background: tab === id ? c + "20" : "transparent",
-                border: "none", borderRadius: 6, color: tab === id ? c : C.dim,
-                fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
-              }}>{l}</button>
-            ))}
+          <div style={{ display:"flex", gap:4, marginBottom:28, padding:4, background:C.card, borderRadius:12 }}>
+            {tabs.map(t=><button key={t.id} onClick={()=>setTab(t.id)} style={{ flex:1, padding:"10px 0", background:tab===t.id?t.color+"18":"transparent", border:tab===t.id?"1px solid "+t.color+"33":"1px solid transparent", borderRadius:9, color:tab===t.id?t.color:C.muted, fontSize:13, fontWeight:700 }}>{t.label}</button>)}
           </div>
-          {tab === "be" && <ArchSection archs={beArchs} concepts={beConcepts} label="Backend Architecture" />}
-          {tab === "fe" && <ArchSection archs={feArchs} concepts={feConcepts} label="Frontend Architecture" />}
-          {tab === "summary" && <SummaryTab />}
-          <div style={{ textAlign: "center", marginTop: 32, paddingBottom: 16, fontSize: 10, color: C.muted }}>
-            Architecture Comparison Guide — {new Date().getFullYear()}
-          </div>
+          {tab==="be" && <ArchSection archs={beArchs} label="Backend Architecture" />}
+          {tab==="fe" && <ArchSection archs={feArchs} label="Frontend Architecture" />}
+          {tab==="summary" && <SummaryTab />}
+          <div style={{ textAlign:"center", marginTop:40, paddingTop:20, borderTop:"1px solid "+C.border, fontSize:11, color:C.muted }}>Architecture Comparison Guide — {new Date().getFullYear()}</div>
         </div>
       );
     }
